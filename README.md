@@ -1,4 +1,26 @@
-# PoolLint [![Gem Version](https://badge.fury.io/rb/poollint.svg)](https://badge.fury.io/rb/poollint) [![CI](https://github.com/ydah/poollint/actions/workflows/ci.yml/badge.svg)](https://github.com/ydah/poollint/actions/workflows/ci.yml)
+<div align="center">
+
+# PoolLint
+
+<p align="center">
+  <a href="https://rubygems.org/gems/poollint"><img src="https://img.shields.io/gem/v/poollint?style=flat-square&amp;label=gem&amp;color=319e8c&amp;logo=rubygems&amp;logoColor=white" alt="RubyGems version"></a>
+  <a href="https://rubygems.org/gems/poollint"><img src="https://img.shields.io/gem/dt/poollint?style=flat-square&amp;label=downloads&amp;color=4d69af" alt="Total RubyGems downloads"></a>
+  <a href="poollint.gemspec"><img src="https://img.shields.io/badge/Ruby-3.2%2B-cc342d?style=flat-square&amp;logo=ruby&amp;logoColor=white" alt="Ruby &gt;= 3.2.0"></a>
+  <a href="https://github.com/ydah/poollint/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/poollint/ci.yml?style=flat-square&amp;branch=main&amp;label=CI" alt="CI status"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-356aa0?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ydah/poollint/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/poollint/codeql.yml?style=flat-square&amp;branch=main&amp;label=CodeQL" alt="CodeQL status"></a>
+  <a href="https://github.com/ydah/poollint/actions/workflows/zizmor.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/poollint/zizmor.yml?style=flat-square&amp;branch=main&amp;label=zizmor" alt="zizmor status"></a>
+  <a href="https://github.com/ydah/poollint/issues"><img src="https://img.shields.io/github/issues/ydah/poollint?style=flat-square&amp;label=issues" alt="Open issues"></a>
+</p>
+
+<p align="center">
+  <a href="#requirements">Requirements</a> · <a href="#installation">Installation</a> · <a href="#configuration">Configuration</a> · <a href="#development">Development</a> · <a href="#license">License</a>
+</p>
+
+</div>
 
 PoolLint detects PostgreSQL and MySQL session state that leaks through
 an Active Record connection pool.
