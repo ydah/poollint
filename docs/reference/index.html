@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reference Guide | poollint</title>
+  <meta name="description" content="Detect PostgreSQL and MySQL session-state leaks in Active Record connection pools.">
+  <link rel="icon" href="../gem.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+  <nav aria-label="Project">
+    <a class="brand" href="../"><img src="../gem.svg" width="36" height="36" alt="">poollint</a>
+    <a href="https://github.com/ydah/poollint">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main class="manual">
+  <aside><details open><summary>On this page</summary>
+<a href="#requirements">Requirements</a>
+<a href="#configuration">Configuration</a>
+<a href="#detection-scope">Detection scope</a>
+<a href="#suppression-and-notifications">Suppression and notifications</a>
+<a href="#pgbouncer">PgBouncer</a>
+<a href="#failure-safety">Failure safety</a>
+<a href="#performance">Performance</a>
+</details></aside>
+  <article>
+    <h1>Reference Guide</h1>
+    <p>Examples and options from the <a href="https://github.com/ydah/poollint#readme">poollint README on main</a>. Check the <a href="https://rubygems.org/gems/poollint">published version</a> for release availability.</p>
+<h2 id="requirements">Requirements</h2>
+<table>
+<thead>
+<tr>
+<th>Ruby</th>
+<th>Rails / Active Record</th>
+<th>PostgreSQL</th>
+<th>MySQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.2–3.4</td>
+<td>7.1</td>
+<td>16 (<code>pg</code>)</td>
+<td>8.4 (<code>mysql2</code>, <code>trilogy</code>)</td>
+</tr>
+<tr>
+<td>3.2–3.4</td>
+<td>7.2</td>
+<td>16 (<code>pg</code>)</td>
+<td>8.4 (<code>mysql2</code>, <code>trilogy</code>)</td>
+</tr>
+<tr>
+<td>3.2–3.4</td>
+<td>8.0</td>
+<td>16 (<code>pg</code>)</td>
+<td>8.4 (<code>mysql2</code>, <code>trilogy</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>CI runs both databases and both MySQL adapters for every supported Ruby/Rails
+combination. Rails main runs as an allowed-to-fail compatibility signal.
+Unsupported adapters, including SQLite3, are left untouched.</p>
+<h2 id="configuration">Configuration</h2>
+<pre><code class="language-ruby"># config/initializers/poollint.rb
+PoolLint.configure do |config|
+  config.inspection_point = :checkout
+  config.mode = :log
+  config.inspection_timeout = 0.25
+  config.check_probability = 1.0
+  config.rebaseline_after_report = true
+
+  config.watched_settings = PoolLint::DEFAULT_PG_SETTINGS
+  config.mysql_watched_settings = PoolLint::DEFAULT_MYSQL_SETTINGS
+  config.track_custom_gucs = true
+  config.check_advisory_locks = true
+  config.suspicion_log_size = 20
+
+  # A hash allows selected values.
+  config.allowed_settings = {
+    &quot;application_name&quot; =&gt; /\Amy-app-/,
+    &quot;statement_timeout&quot; =&gt; -&gt;(value) { value.to_i &lt;= 500 }
+  }
+  # Or use [&quot;application_name&quot;] to ignore every value for named settings.
+
+  config.ignore_if = -&gt;(report) { report.setting_changes.empty? }
+end
+</code></pre>
+<p>Defaults have two axes:</p>
+<table>
+<thead>
+<tr>
+<th>Environment</th>
+<th>Inspection point</th>
+<th>Report mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test</code></td>
+<td><code>:checkin</code></td>
+<td><code>:raise</code></td>
+</tr>
+<tr>
+<td>all others</td>
+<td><code>:checkout</code></td>
+<td><code>:log</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>:raise</code> raises <code>PoolLint::LeakedSessionState</code>
+(<code>PoolLint::LeakDetected</code> remains an alias). At <code>:checkin</code>, that mode
+is intended for tests because callback exceptions can prevent a connection
+from returning to the available queue.</p>
+<p><code>check_probability</code> samples dirty inspections only. Initial baseline capture is
+never sampled. <code>inspection_timeout</code> is expressed in seconds. PostgreSQL applies
+it with <code>SET LOCAL statement_timeout</code> in a short transaction; MySQL applies a
+<code>MAX_EXECUTION_TIME</code> hint to inspector queries. The former millisecond accessor
+remains available as <code>inspection_timeout_ms</code>.</p>
+<h3>Inspection point trade-offs</h3>
+<table>
+<thead>
+<tr>
+<th>Point</th>
+<th>Report timing</th>
+<th>Pool mutex</th>
+<th>Intended use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>:checkout</code></td>
+<td>next borrower</td>
+<td>inspector runs outside it</td>
+<td>production default</td>
+</tr>
+<tr>
+<td><code>:checkin</code></td>
+<td>leaking borrower</td>
+<td>held for the full inspection</td>
+<td>tests and controlled environments</td>
+</tr>
+</tbody>
+</table>
+<p>Checkout reporting is delayed until the connection is borrowed again. This is
+the cost of avoiding database queries while Active Record holds the pool mutex.
+Selecting <code>:checkin</code> outside test emits a startup warning. Runtime evidence for
+Rails 7.1, 7.2, and 8.0 is recorded in
+<a href="https://github.com/ydah/poollint/blob/main/docs/pool_locking.md"><code>docs/pool_locking.md</code></a>.</p>
+<h2 id="detection-scope">Detection scope</h2>
+<table>
+<thead>
+<tr>
+<th>Database</th>
+<th>Detected</th>
+<th>Not detected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostgreSQL</td>
+<td>session <code>SET</code> and <code>RESET</code> changes</td>
+<td><code>SET LOCAL</code> and <code>SET TRANSACTION</code></td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td><code>SET ROLE</code> and <code>SET SESSION AUTHORIZATION</code></td>
+<td>transaction-scoped advisory locks</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>custom GUCs such as <code>myapp.tenant_id</code></td>
+<td>temporary tables and <code>LISTEN</code> registrations</td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>session advisory locks owned by the connection backend</td>
+<td>prepared statements</td>
+</tr>
+<tr>
+<td>MySQL</td>
+<td>configured <code>@@SESSION</code> variables</td>
+<td>unconfigured session variables</td>
+</tr>
+<tr>
+<td>MySQL</td>
+<td><code>GET_LOCK</code> retained by the current connection</td>
+<td>transaction metadata locks</td>
+</tr>
+</tbody>
+</table>
+<p>SQL classification accepts leading Query Logs or Marginalia comments, lowercase
+keywords, and line breaks. Inspector SQL is guarded against re-entry. Suspicious
+SQL is truncated to 200 characters and kept in a bounded per-connection ring.</p>
+<p><code>DEFAULT_PG_SETTINGS</code> contains <code>role</code>, <code>session_authorization</code>, <code>search_path</code>,
+<code>statement_timeout</code>, <code>lock_timeout</code>, <code>idle_in_transaction_session_timeout</code>, and
+<code>default_transaction_read_only</code>. Set <code>track_custom_gucs = false</code> to stop adding
+settings discovered from SQL to that list, or <code>check_advisory_locks = false</code> to
+skip <code>pg_locks</code> inspection.</p>
+<p>For a setting present in the initial baseline, the current value is compared
+with that baseline. For a dynamically discovered setting absent from the
+baseline, the current value is compared with PostgreSQL's <code>reset_val</code>. Custom
+GUCs are not rows in <code>pg_settings</code>; their empty post-<code>RESET</code> value is treated as
+the reset state. <code>role</code> and <code>session_authorization</code> are read with
+<code>current_setting</code> because PostgreSQL 16 does not expose them in <code>pg_settings</code>.</p>
+<p>Advisory lock inspection is restricted to <code>pid = pg_backend_pid()</code>. Locks owned
+by another pooled connection cannot be attributed to the inspected connection
+and are ignored.</p>
+<p><code>DEFAULT_MYSQL_SETTINGS</code> contains <code>sql_mode</code>, <code>time_zone</code>,
+<code>transaction_isolation</code>, <code>transaction_read_only</code>, <code>lock_wait_timeout</code>, and
+<code>max_execution_time</code>. Replace or extend <code>mysql_watched_settings</code> to inspect
+other session variables. Variable names are validated before they are used in
+inspector SQL.</p>
+<p>MySQL user-level locks are confirmed through
+<code>performance_schema.metadata_locks</code>, restricted to the thread whose
+<code>PROCESSLIST_ID</code> is <code>CONNECTION_ID()</code>. Confirmed entries carry
+<code>confidence: :confirmed</code>. If the metadata lock instrument is disabled or access
+to Performance Schema is denied, PoolLint falls back to the observed
+balance of <code>GET_LOCK</code>, <code>RELEASE_LOCK</code>, and <code>RELEASE_ALL_LOCKS</code>, and reports
+<code>confidence: :inferred</code>. Inferred results can be conservative because SQL
+observation cannot know whether <code>GET_LOCK</code> succeeded or resolve a dynamically
+computed lock name.</p>
+<h2 id="suppression-and-notifications">Suppression and notifications</h2>
+<p>Suppress reports emitted within a known-safe block:</p>
+<pre><code class="language-ruby">PoolLint.suppress do
+  ActiveRecord::Base.connection_pool.with_connection do |connection|
+    # A report emitted while borrowing or returning this connection is suppressed.
+  end
+end
+</code></pre>
+<p>Suppression does not disable dirty tracking. <code>ignore_if</code> receives the complete
+report and can apply an application-specific policy.</p>
+<p>Every non-ignored report emits <code>leaked_state.poollint</code> through
+<code>ActiveSupport::Notifications</code>. Its payload contains <code>inspection_point</code>,
+<code>setting_changes</code>, <code>advisory_locks</code>, <code>user_level_locks</code>, and <code>suspicions</code>.
+Monitoring systems can subscribe without a hard dependency:</p>
+<pre><code class="language-ruby">ActiveSupport::Notifications.subscribe(&quot;leaked_state.poollint&quot;) do |event|
+  SecurityEvents.publish(&quot;database_session_leak&quot;, event.payload)
+end
+</code></pre>
+<p>When Kannuki is already loaded, PoolLint best-effort matches leaked
+numeric advisory keys against <code>Kannuki::LockManager.current_locks</code> and adds the
+human-readable lock name to the report. Kannuki is never required or loaded by
+PoolLint.</p>
+<h2 id="pgbouncer">PgBouncer</h2>
+<p>Session state is meaningful only while a client is attached to the same
+PostgreSQL backend. With PgBouncer session pooling, use the gem normally and
+also configure PgBouncer's server reset behavior. Transaction or statement
+pooling can switch backends between statements; application session settings
+and session advisory locks are unsuitable in those modes, and reports may not
+describe a single stable backend session.</p>
+<h2 id="failure-safety">Failure safety</h2>
+<p>Unexpected timeout, disconnection, malformed response, logger, or policy
+exceptions are converted to warnings so checkout/checkin can continue.
+<code>PoolLint::LeakDetected</code> in explicit <code>:raise</code> mode is the sole intended
+exception. Inspection stores a constant amount of state per connection: a
+baseline, dirty keys, and a bounded suspicion ring.</p>
+<h2 id="performance">Performance</h2>
+<p>The non-dirty boundary path performs no SQL. From a source checkout, run the
+local benchmark with:</p>
+<pre><code class="language-sh">bundle exec ruby benchmark/boundary_overhead.rb
+</code></pre>
+<p>On 2026-07-28, a local Apple Silicon / Ruby 4.0 run measured the non-dirty
+boundary at <strong>3.40 million iterations/second (293.8 ns/iteration)</strong>. CI verifies
+behavior rather than asserting a machine-specific timing threshold.</p>
+  </article>
+</main>
+<footer>
+  <a href="https://rubygems.org/gems/poollint">RubyGems</a>
+  <a href="https://github.com/ydah/poollint#readme">README</a>
+  <a href="https://github.com/ydah/poollint/issues">Issues</a>
+</footer>
+</body>
+</html>

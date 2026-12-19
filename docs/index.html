@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Detect state leaks in Rails connection pools | poollint</title>
+  <meta name="description" content="Detect PostgreSQL and MySQL session-state leaks in Active Record connection pools.">
+  <link rel="icon" href="./gem.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <nav aria-label="Project">
+    <a class="brand" href="./"><img src="./gem.svg" width="36" height="36" alt="">poollint</a>
+    <a href="./reference/">Reference Guide</a><a href="https://github.com/ydah/poollint">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main>
+  <div class="intro">
+    <h1>Detect state leaks in Rails connection pools</h1>
+    <p>Detect PostgreSQL and MySQL session-state leaks in Active Record connection pools.</p>
+    <div class="actions">
+      <a class="primary" href="#start">Get started <span aria-hidden="true">→</span></a>
+      <a href="./reference/">Reference Guide</a>
+    </div>
+  </div>
+  <div class="start" id="start">
+    <section>
+      <h2>Quick start</h2>
+      <p>Install from RubyGems with Ruby ≥ 3.2.0.</p>
+      <pre><code>gem install poollint</code></pre>
+      <a href="https://github.com/ydah/poollint#requirements">Requirements on GitHub</a>
+      <a href="https://rubygems.org/gems/poollint">Releases on RubyGems</a>
+    </section>
+    <section class="example">
+      <h2>Example <small>Ruby</small></h2>
+      <pre tabindex="0"><code># config/initializers/poollint.rb
+PoolLint.configure do |config|
+  config.inspection_point = :checkout
+  config.mode = :log
+  config.inspection_timeout = 0.25
+  config.check_probability = 1.0
+  config.rebaseline_after_report = true
+
+  config.watched_settings = PoolLint::DEFAULT_PG_SETTINGS
+  config.mysql_watched_settings = PoolLint::DEFAULT_MYSQL_SETTINGS
+  config.track_custom_gucs = true
+  config.check_advisory_locks = true
+  config.suspicion_log_size = 20
+
+  # A hash allows selected values.
+  config.allowed_settings = {
+    "application_name" =&gt; /\Amy-app-/,
+    "statement_timeout" =&gt; -&gt;(value) { value.to_i &lt;= 500 }
+  }
+  # Or use ["application_name"] to ignore every value for named settings.
+
+  config.ignore_if = -&gt;(report) { report.setting_changes.empty? }
+end</code></pre>
+      <a href="https://github.com/ydah/poollint#configuration">View example on main <span aria-hidden="true">↗</span></a>
+    </section>
+  </div>
+</main>
+<footer>
+  <a href="https://rubygems.org/gems/poollint">RubyGems</a>
+  <a href="https://github.com/ydah/poollint#readme">README</a>
+  <a href="https://github.com/ydah/poollint/issues">Issues</a>
+</footer>
+</body>
+</html>
